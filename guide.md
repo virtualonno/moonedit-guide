@@ -121,7 +121,12 @@ sentence does not take is refused rather than ignored.
 | `-without entities` | entities stay behind | the clipboard sentences |
 | `-whole` | keep the whole selection instead of trimming it | `copy`, `cut` |
 | `-depth <n>` | how many blocks of air above the surface an overlay fills, up to 8 | `overlay` |
-| `-soft <n>` | fade the edit out over the outer n blocks, up to 256; `-soft 0` keeps a hard edge | the terrain edits |
+| `-soft <n>` | fade the edit out over the outer n blocks, up to 256; `-soft 0` keeps a hard edge | the terrain edits, `snow` |
+| `-min <n>` | floor on snow layer depth (0 to `layers`) | `snow` |
+| `-pattern <kind>` | snow layer pattern: `drifts`, `flat`, `patchy`, `wind`, `dunes`, `mounds`, `slopes`, `rings`, `stripes` or `checker` | `snow` |
+| `-scale <n>` | wavelength or tile size of the snow pattern in blocks (1 to 256) | `snow` |
+| `-wind <direction>` | horizontal direction for wind-driven drifts, stripes and leeward banking behind obstacles | `snow` |
+| `-add`, `-freeze`, `-all`, `-plain` | stack onto existing snow; freeze exposed still water to ice; cover ledges under roofs too; use vanilla snow without Snow! Real Magic! wrapping | `snow` |
 | `-replace`, `-next` | overwrite a taken archive name, or take the next free one | `save` |
 
 The edits are the sentences under [Editing the selection](#editing-the-selection)
@@ -180,18 +185,45 @@ are filtered by what they are, so `exposed`, `surface`, `above`, `below`,
 | `walls <material>`, `outline <material>` | the selection's sides, or its whole shell |
 | `hollow [thickness]` | empties the inside, keeping a shell (1 thick unless told) |
 | `overlay <material> [-depth 2]` | fills the air above the surface |
+| `snow [layers]` | covers surfaces with realistic snow up to `layers` deep (1 unless told, up to 64 = 8 blocks) with drift patterns and optional Snow! Real Magic! support |
 | `biome <biome>` | sets biome cells (4x4x4 blocks each; a cell changes when its center is selected) |
-| `regen` | regenerates the selection with the world's generator, biomes included |
+| `regen` | regenerates the selection with the world's generator, biomes and block entities included (border-safe: writes strictly inside the selected chunks) |
 | `count [-where <filter>]` | counts the blocks that match, or all that are not air |
 | `distribution` | lists the selected blocks by kind, most common first |
 
 `count` and `distribution` report without changing anything.
 
+`snow [layers]` covers exposed surfaces with realistic snow from 1 up to 64
+layers deep (8 layers = 1 full snow block), updating `snowy=true` on grass,
+podzol, mycelium and snowy leaves underneath. By default it covers sky-exposed
+surfaces while letting lighter snow sift through leaf canopies onto the ground
+below and keeping roofed interiors dry (`-all` covers every air-exposed ledge in
+the selection). Patterns (`-pattern drifts`, `flat`, `patchy`, `wind`, `dunes`,
+`mounds`, `slopes`, `rings`, `stripes`, `checker`) shape depth across the area,
+using `-min`, `-scale`, `-wind` and `-soft` to tune thickness, leeward snowbanks
+behind walls and feathered rims. `-add` piles layers onto existing snow (handy
+on brushes), and `-freeze` turns exposed still water into ice. When Snow! Real
+Magic! is installed, `snow` automatically snow-logs fences, walls, fence gates,
+bottom slabs, bottom stairs, flowers and tall plants (with full undo); pass
+`-plain` for pure vanilla snow placement. Examples:
+`snow 6 -pattern drifts -wind east`, `snow 12 -min 2 -pattern wind -scale 24`,
+`snow 4 -pattern patchy -freeze`, and `brush sphere 10 snow 4 -pattern drifts -add`.
+
 Edits change blocks without block updates: stairs do not reshape, sand does
 not fall, water does not flow, machines are not triggered and nothing drops.
 Block entities (chests, machines, signs) are created and removed properly and
-keep their contents when only their state changes. Light, heightmaps, villager
-workstations and what players see are always updated.
+keep their contents when only their state changes; `regen` and backup restores
+treat replacement block entities as authoritative so stale NBT never lingers.
+Light, heightmaps, villager workstations and what players see are always
+updated.
+
+`regen` generates only the target chunks plus a 1-chunk feature-placement halo
+in an isolated scratch level using the world's generator and obfuscated biome
+seed, then commits strictly inside the selection with zero writes to adjacent
+chunks. On servers running System Milady, operators can also drive moonedit's
+sparse chunk regeneration and read-only offline Anvil backup merge by claim
+owner via `/symi claims regen <owner>` and `/symi snapshot restore-backup`,
+with full undo history recorded for `/mo undo`.
 
 ## Shaping terrain
 
@@ -327,10 +359,11 @@ choose up front, which is what the console uses.
 
 Servers on one machine that point `archives.folder` at the same absolute
 folder share their archives: save a build on one, log into the other and load
-it there. Archives name every block and biome, so they move between servers
-and packs; archives from an older Minecraft version are upgraded when loaded,
-and an archive naming blocks or biomes the server does not have is refused
-rather than loaded as air.
+it there. Archives (format v2) name every block, biome, and serializable chunk
+attachment, so they move between servers and packs without wiping runtime-only
+chunk attachments; archives from an older Minecraft version are upgraded when
+loaded, and an archive naming blocks or biomes the server does not have is
+refused rather than loaded as air.
 
 Names ending in `.schem` are Sponge schematics, the format WorldEdit, FAWE and
 most other editors read and write: `save as town.schem` exports one and
